@@ -9,9 +9,9 @@ The project is intended for academic assessment and software demonstration. It d
 
 
 
-GitHub Repository: https://github.com/rawnakwow/Bank-Management-client-
+**GitHub Repository: https://github.com/rawnakwow/Bank-Management-client-**
 
-Live Demo: Add your deployed Vercel URL here.
+**Live Demo: Add your deployed Vercel URL here.](https://bank-management-mocha.vercel.app/**
 ---
 
 ## Table of Contents

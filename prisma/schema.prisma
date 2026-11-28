@@ -1,0 +1,267 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum AccountType {
+  SAVINGS
+  CURRENT
+  BUSINESS
+}
+
+enum AccountStatus {
+  ACTIVE
+  FROZEN
+}
+
+enum TxType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  LOAN_DISBURSEMENT
+  LOAN_REPAYMENT
+}
+
+enum TxStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum Direction {
+  DEBIT
+  CREDIT
+}
+
+enum RequestType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LoanStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  ACTIVE
+  COMPLETED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  pinHash      String?
+  role         Role         @default(CUSTOMER)
+  status       UserStatus   @default(ACTIVE)
+  phone        String?
+  address      String?
+  verified     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+
+  accounts     BankAccount[]
+  loans        Loan[]
+  attempts     PinAttempt?
+
+  // Gmail OTP security relation
+  securityOtps SecurityOtp[]
+}
+
+model BankAccount {
+  id             String        @id @default(cuid())
+  number         String        @unique
+  ownerId        String
+  owner          User          @relation(fields: [ownerId], references: [id])
+  type           AccountType
+  status         AccountStatus @default(ACTIVE)
+  balance        Decimal       @default(0) @db.Decimal(18, 2)
+  dailyLimit     Decimal       @default(100000) @db.Decimal(18, 2)
+  singleLimit    Decimal       @default(50000) @db.Decimal(18, 2)
+  minimumBalance Decimal       @default(0) @db.Decimal(18, 2)
+  label          String?
+  createdAt      DateTime      @default(now())
+
+  entries  TransactionEntry[]
+  requests BankingRequest[]
+  loans    Loan[]
+  sent     Transaction[]      @relation("Sender")
+  received Transaction[]      @relation("Receiver")
+
+  @@index([ownerId])
+}
+
+model Transaction {
+  id                 String      @id @default(cuid())
+  reference          String      @unique
+  actorId            String
+  idempotencyKey     String      @default(uuid())
+  requestFingerprint String?
+
+  senderId           String?
+  sender             BankAccount? @relation("Sender", fields: [senderId], references: [id])
+
+  receiverId         String?
+  receiver           BankAccount? @relation("Receiver", fields: [receiverId], references: [id])
+
+  type               TxType
+  status             TxStatus    @default(COMPLETED)
+  amount             Decimal     @db.Decimal(18, 2)
+  fee                Decimal     @default(0) @db.Decimal(18, 2)
+  description        String      @default("")
+  flagged            Boolean     @default(false)
+  flagReason         String?
+  createdAt          DateTime    @default(now())
+
+  entries TransactionEntry[]
+
+  @@unique([actorId, idempotencyKey])
+  @@index([createdAt, type])
+  @@index([senderId, createdAt])
+  @@index([receiverId, createdAt])
+}
+
+model TransactionEntry {
+  id            String      @id @default(cuid())
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  accountId     String
+  account       BankAccount @relation(fields: [accountId], references: [id])
+  direction     Direction
+  amount        Decimal     @db.Decimal(18, 2)
+
+  @@unique([transactionId, accountId, direction])
+  @@index([accountId])
+}
+
+model BankingRequest {
+  id             String        @id @default(cuid())
+  accountId      String
+  account        BankAccount   @relation(fields: [accountId], references: [id])
+  type           RequestType
+  amount         Decimal       @db.Decimal(18, 2)
+  description    String
+  status         RequestStatus @default(PENDING)
+  decisionReason String?
+  decidedBy      String?
+  transactionId  String?       @unique
+  createdAt      DateTime      @default(now())
+  decidedAt      DateTime?
+
+  @@index([status, createdAt])
+}
+
+model Loan {
+  id             String     @id @default(cuid())
+  customerId     String
+  customer       User       @relation(fields: [customerId], references: [id])
+  accountId      String
+  account        BankAccount @relation(fields: [accountId], references: [id])
+  type           String
+  amount         Decimal    @db.Decimal(18, 2)
+  duration       Int
+  income         Decimal    @db.Decimal(18, 2)
+  employment     String
+  description    String
+  status         LoanStatus @default(PENDING)
+  outstanding    Decimal    @default(0) @db.Decimal(18, 2)
+  decisionReason String?
+  disbursementId String?    @unique
+  createdAt      DateTime   @default(now())
+
+  installments Installment[]
+  notes        LoanNote[]
+
+  @@index([customerId, status])
+}
+
+model Installment {
+  id            String   @id @default(cuid())
+  loanId        String
+  loan          Loan     @relation(fields: [loanId], references: [id])
+  number        Int
+  dueAt         DateTime
+  amount        Decimal  @db.Decimal(18, 2)
+  paidAt        DateTime?
+  transactionId String?  @unique
+
+  @@unique([loanId, number])
+}
+
+model LoanNote {
+  id        String   @id @default(cuid())
+  loanId    String
+  loan      Loan     @relation(fields: [loanId], references: [id])
+  staffId   String
+  text      String
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  entityId  String
+  detail    String?
+  createdAt DateTime @default(now())
+}
+
+model PinAttempt {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id])
+  count       Int      @default(0)
+  windowStart DateTime @default(now())
+}
+
+// ==========================================
+// GMAIL OTP TWO-FACTOR AUTHENTICATION
+// ==========================================
+
+model SecurityOtp {
+  id          String    @id
+  userId      String
+  user        User      @relation(
+    fields: [userId],
+    references: [id],
+    onDelete: Cascade
+  )
+
+  action      String
+  payloadHash String
+  codeHash    String
+
+  attempts    Int       @default(0)
+
+  expiresAt   DateTime
+  consumedAt  DateTime?
+
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, action, createdAt])
+  @@index([expiresAt])
+}

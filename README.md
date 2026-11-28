@@ -6,6 +6,12 @@ The project is intended for academic assessment and software demonstration. It d
 
 > **Assessment alignment:** This README follows the required documentation topics in the *Advanced Digital Banking Management System* project brief. It distinguishes features present in the supplied source code from recommended features that still need implementation or verification.
 
+
+
+
+GitHub Repository: https://github.com/rawnakwow/Bank-Management-client-
+
+Live Demo: Add your deployed Vercel URL here.
 ---
 
 ## Table of Contents

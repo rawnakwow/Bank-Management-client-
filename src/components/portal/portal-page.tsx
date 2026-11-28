@@ -22,6 +22,8 @@ import {
     AccountSelect
 } from "./forms";
 
+import BillPayPage from "./bill-pay";
+
 import {
     useDashboardQuery,
     useMeQuery
@@ -599,6 +601,13 @@ export default function PortalPage({
                 <State empty />
             ) : (
                 <OperationsCenter portal={portal} />
+            );
+
+        case "bill-pay":
+            return portal === "customer" ? (
+                <BillPayPage />
+            ) : (
+                <State empty />
             );
 
         default:

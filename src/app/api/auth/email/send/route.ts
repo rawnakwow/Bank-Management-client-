@@ -7,6 +7,7 @@ import {
 } from "next/server";
 
 import { Prisma } from "@/generated/prisma/client";
+import { sendLoginOtpEmail } from "@/lib/email";
 
 import { db } from "@/lib/db";
 

@@ -1,4 +1,4 @@
-
+import crypto from "node:crypto";
 import NextAuth from "next-auth";
 
 import Credentials from "next-auth/providers/credentials";
@@ -93,6 +93,7 @@ export const {
     signIn,
     signOut
 } = NextAuth({
+    trustHost: true,
 
     session: {
         strategy: "jwt",
@@ -100,7 +101,8 @@ export const {
     },
 
     pages: {
-        signIn: "/login"
+        signIn: "/login",
+        error: "/login"
     },
 
     providers,
@@ -108,105 +110,99 @@ export const {
     callbacks: {
 
         // ==================================
-        // GOOGLE ACCOUNT VALIDATION
+        // GOOGLE ACCOUNT VALIDATION & AUTO-PROVISIONING
         // ==================================
 
-        
-async signIn({ user, account, profile }) {
+        async signIn({ user, account, profile }) {
+            if (account?.provider !== "google") {
+                return true;
+            }
 
-    // Allow normal email/password authentication.
-    if (account?.provider !== "google") {
-        return true;
-    }
+            const email = user.email?.trim().toLowerCase();
 
-    const email = user.email?.trim().toLowerCase();
+            const googleProfile = profile as
+                | { email_verified?: boolean; name?: string }
+                | undefined;
 
-    const googleProfile = profile as
-        | { email_verified?: boolean }
-        | undefined;
+            if (!email) {
+                console.warn("[NexaBank Google] Rejected: Google email missing");
+                return false;
+            }
 
-    // Check Google email verification.
-    if (!email) {
-        console.warn(
-            "[NexaBank Google] Rejected: Google email missing"
-        );
-        return false;
-    }
+            if (googleProfile?.email_verified === false) {
+                console.warn("[NexaBank Google] Rejected: Google email not verified");
+                return false;
+            }
 
-    if (googleProfile?.email_verified !== true) {
-        console.warn(
-            "[NexaBank Google] Rejected: Google email not verified"
-        );
-        return false;
-    }
+            try {
+                let localUser = await db.user.findFirst({
+                    where: {
+                        email: {
+                            equals: email,
+                            mode: "insensitive"
+                        }
+                    },
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                        role: true,
+                        status: true
+                    }
+                });
 
-    try {
-        // Find existing NexaBank user.
-        const localUser = await db.user.findFirst({
-            where: {
-                email: {
-                    equals: email,
-                    mode: "insensitive"
+                // Auto-create a CUSTOMER account if user does not exist yet.
+                if (!localUser) {
+                    const fallbackName = email.split("@")[0] || "NexaBank Customer";
+                    const displayName =
+                        user.name?.trim() ||
+                        googleProfile?.name?.trim() ||
+                        fallbackName;
+
+                    const randomSecret = crypto.randomBytes(32).toString("hex");
+                    const placeholderHash = await bcrypt.hash(randomSecret, 10);
+
+                    localUser = await db.user.create({
+                        data: {
+                            name: displayName,
+                            email,
+                            passwordHash: placeholderHash,
+                            role: "CUSTOMER",
+                            status: "ACTIVE",
+                            verified: true
+                        },
+                        select: {
+                            id: true,
+                            name: true,
+                            email: true,
+                            role: true,
+                            status: true
+                        }
+                    });
                 }
-            },
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                role: true,
-                status: true
+
+                if (localUser.status !== "ACTIVE") {
+                    console.warn("[NexaBank Google] Rejected: Account inactive");
+                    return false;
+                }
+
+                user.id = localUser.id;
+                user.name = localUser.name;
+                user.email = localUser.email;
+                user.role = localUser.role;
+
+                return true;
+            } catch (error) {
+                console.error("[NexaBank Google] Database error:", error);
+                return false;
             }
-        });
-
-        // User does not exist.
-        if (!localUser) {
-            console.warn(
-                "[NexaBank Google] Rejected: User not registered"
-            );
-            return false;
-        }
-
-        // Account must be active.
-        if (localUser.status !== "ACTIVE") {
-            console.warn(
-                "[NexaBank Google] Rejected: Account inactive"
-            );
-            return false;
-        }
-
-        // Use the existing NexaBank identity.
-        user.id = localUser.id;
-        user.name = localUser.name;
-        user.email = localUser.email;
-        user.role = localUser.role;
-
-        console.info(
-            "[NexaBank Google] Authentication accepted",
-            {
-                role: localUser.role,
-                status: localUser.status
-            }
-        );
-
-        return true;
-
-    } catch (error) {
-
-        console.error(
-            "[NexaBank Google] Database error:",
-            error
-        );
-
-        throw error;
-    }
-},
+        },
 
         // ==================================
         // JWT SESSION
         // ==================================
 
         async jwt({ token, user }) {
-
             if (user) {
                 token.sub = user.id;
 
@@ -223,12 +219,7 @@ async signIn({ user, account, profile }) {
         // ==================================
 
         async session({ session, token }) {
-
-            if (
-                session.user &&
-                token.sub
-            ) {
-
+            if (session.user && token.sub) {
                 session.user.id = token.sub;
 
                 if (token.role) {
@@ -238,7 +229,5 @@ async signIn({ user, account, profile }) {
 
             return session;
         }
-
     }
-
 });

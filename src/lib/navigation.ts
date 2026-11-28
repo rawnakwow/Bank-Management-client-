@@ -6,7 +6,8 @@ import {
     ArrowDownUp,
     Landmark,
     Users,
-    ShieldCheck
+    ShieldCheck,
+    Receipt
 } from "lucide-react";
 
 const shared = [
@@ -55,6 +56,12 @@ export const nav = {
             label: "Loans",
             section: "loans",
             icon: Landmark
+        },
+
+        {
+            label: "Bill payments",
+            section: "bill-pay",
+            icon: Receipt
         }
     ],
 
